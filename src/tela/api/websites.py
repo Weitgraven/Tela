@@ -13,8 +13,8 @@ from pydantic import BaseModel, Field
 from tela_agent import validate
 from tela_agent.registry import ActionError
 
-from .. import auth
-from ..deps import AdminPrincipal, Agent, CurrentPrincipal, Db, Principal, client_ip
+from .. import accounts, auth
+from ..deps import Agent, CurrentPrincipal, Db, Principal, client_ip
 from .common import call_agent
 
 router = APIRouter(prefix="/api", tags=["websites"])
@@ -31,6 +31,7 @@ class CreateBody(BaseModel):
 
 
 class UpdateBody(BaseModel):
+    owner_id: int | None = None
     php_version: str | None = Field(default=None, max_length=8)
     aliases: list[str] | None = Field(default=None, max_length=50)
     force_https: bool | None = None
@@ -74,9 +75,19 @@ def _merge(site: dict[str, Any], meta: dict[str, Any] | None) -> dict[str, Any]:
 
 
 def _visible(principal: Principal, meta: dict[str, Any] | None) -> bool:
-    if principal.user.role == "admin":
+    if principal.is_admin:
         return True
-    return bool(meta and meta["owner"] and meta["owner"]["id"] == principal.user.id)
+    return bool(meta and meta["owner"] and principal.manages(meta["owner"]["id"]))
+
+
+def _owner_for(db: sqlite3.Connection, principal: Principal, owner_id: int | None) -> int:
+    """The owner for something new: the given account if this user manages it."""
+    owner_id = owner_id or principal.user.id
+    if not principal.manages(owner_id):
+        raise HTTPException(status.HTTP_403_FORBIDDEN, "you can't create things for that account")
+    if not db.execute("SELECT 1 FROM users WHERE id = ?", (owner_id,)).fetchone():
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, "owner does not exist")
+    return owner_id
 
 
 def _authorize(db: sqlite3.Connection, principal: Principal, domain: str) -> dict[str, Any] | None:
@@ -106,10 +117,11 @@ def list_websites(principal: CurrentPrincipal, db: Db, agent: Agent):
 
 
 @router.post("/websites", status_code=status.HTTP_201_CREATED)
-def create_website(body: CreateBody, request: Request, admin: AdminPrincipal, db: Db, agent: Agent):
-    owner_id = body.owner_id or admin.user.id
-    if not db.execute("SELECT 1 FROM users WHERE id = ?", (owner_id,)).fetchone():
-        raise HTTPException(status.HTTP_400_BAD_REQUEST, "owner does not exist")
+def create_website(
+    body: CreateBody, request: Request, principal: CurrentPrincipal, db: Db, agent: Agent
+):
+    owner_id = _owner_for(db, principal, body.owner_id)
+    accounts.check_limit(db, agent, owner_id, "websites")
 
     site = call_agent(
         agent,
@@ -129,7 +141,7 @@ def create_website(body: CreateBody, request: Request, admin: AdminPrincipal, db
     except sqlite3.IntegrityError:
         # A leftover row from a site removed outside the panel; take it over.
         db.execute("UPDATE websites SET owner_id = ? WHERE domain = ?", (owner_id, site["domain"]))
-    auth.audit(db, "website.create", user_id=admin.user.id, ip=client_ip(request),
+    auth.audit(db, "website.create", user_id=principal.user.id, ip=client_ip(request),
                detail=site["domain"])  # fmt: skip
     return _merge(site, _owners(db).get(site["domain"]))
 
@@ -149,10 +161,23 @@ def update_website(
     domain = _normalize(domain)
     meta = _authorize(db, principal, domain)
     params: dict[str, Any] = {"domain": domain}
-    for key, value in body.model_dump(exclude_unset=True).items():
+    changes = body.model_dump(exclude_unset=True)
+    new_owner = changes.pop("owner_id", None)
+    for key, value in changes.items():
         if value is not None:
             params[key] = value
-    site = call_agent(agent, "website.update", params)
+    if new_owner is not None and (
+        not meta or not meta["owner"] or meta["owner"]["id"] != new_owner
+    ):
+        # Moving a site to another account: someone who manages both.
+        if principal.user.role == "user":
+            raise HTTPException(status.HTTP_403_FORBIDDEN, "you can't move websites")
+        _owner_for(db, principal, new_owner)
+        accounts.check_limit(db, agent, new_owner, "websites")
+        db.execute("UPDATE websites SET owner_id = ? WHERE domain = ?", (new_owner, domain))
+        params["owner"] = True
+        meta = _owners(db).get(domain)
+    site = call_agent(agent, "website.update", {k: v for k, v in params.items() if k != "owner"})
     changed = ", ".join(k for k in params if k != "domain")
     auth.audit(db, "website.update", user_id=principal.user.id, ip=client_ip(request),
                detail=f"{domain}: {changed}")  # fmt: skip
@@ -176,10 +201,12 @@ def issue_ssl(
 
 @router.delete("/websites/{domain}")
 def delete_website(
-    domain: str, body: DeleteBody, request: Request, admin: AdminPrincipal, db: Db, agent: Agent
-):
+    domain: str, body: DeleteBody, request: Request, principal: CurrentPrincipal, db: Db,
+    agent: Agent,
+):  # fmt: skip
+    admin = principal
     domain = _normalize(domain)
-    _authorize(db, admin, domain)
+    _authorize(db, principal, domain)
     if body.confirm.strip().lower() != domain:
         raise HTTPException(status.HTTP_400_BAD_REQUEST, "type the domain name to confirm")
     result = call_agent(

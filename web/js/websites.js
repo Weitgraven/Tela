@@ -26,10 +26,13 @@ export const WebsitesView = {
     const sites = ref(null);
     const error = ref("");
     const adding = ref(false);
-    const form = reactive({ domain: "", php_version: "", include_www: true });
+    const form = reactive({ domain: "", php_version: "", include_www: true, owner_id: null });
     const formError = ref("");
     const busy = ref(false);
     const isAdmin = computed(() => session.user?.role === "admin");
+    // Administrators and resellers can add a site for one of their accounts.
+    const isManager = computed(() => ["admin", "reseller"].includes(session.user?.role));
+    const owners = ref([]);
 
     async function load() {
       try {
@@ -44,6 +47,9 @@ export const WebsitesView = {
       adding.value = true;
       formError.value = "";
       try {
+        if (isManager.value && !owners.value.length) {
+          owners.value = (await api("/api/users")).users.filter((u) => !u.suspended && u.id !== session.user.id);
+        }
         const versions = await loadPhpVersions();
         if (!form.php_version) form.php_version = versions[versions.length - 1] || "";
       } catch (err) {
@@ -55,7 +61,9 @@ export const WebsitesView = {
       formError.value = "";
       busy.value = true;
       try {
-        const site = await api("/api/websites", { method: "POST", body: { ...form } });
+        const body = { ...form };
+        if (!body.owner_id) delete body.owner_id;
+        const site = await api("/api/websites", { method: "POST", body });
         form.domain = "";
         adding.value = false;
         navigate(`/websites/${site.domain}`);
@@ -67,12 +75,12 @@ export const WebsitesView = {
     }
 
     onMounted(load);
-    return { sites, error, adding, form, formError, busy, isAdmin, phpVersions, openForm, create, navigate, sslState };
+    return { sites, error, adding, form, formError, busy, isAdmin, isManager, owners, phpVersions, openForm, create, navigate, sslState };
   },
   template: `
     <header class="page-head">
       <h1>Websites</h1>
-      <button v-if="isAdmin && !adding && sites && sites.length" class="button" type="button" @click="openForm">Add website</button>
+      <button v-if="!adding && sites && sites.length" class="button" type="button" @click="openForm">Add website</button>
     </header>
 
     <form v-if="adding" class="panel form-panel" @submit.prevent="create">
@@ -88,6 +96,13 @@ export const WebsitesView = {
           <label for="site-php">PHP version</label>
           <select id="site-php" v-model="form.php_version" required>
             <option v-for="v in phpVersions" :key="v" :value="v">PHP {{ v }}</option>
+          </select>
+        </div>
+        <div class="field" v-if="isManager && owners.length">
+          <label for="site-owner">Owner</label>
+          <select id="site-owner" v-model="form.owner_id">
+            <option :value="null">You</option>
+            <option v-for="u in owners" :key="u.id" :value="u.id">{{ u.username }}</option>
           </select>
         </div>
       </div>
@@ -109,7 +124,7 @@ export const WebsitesView = {
     <section v-else-if="!sites.length && !adding" class="panel empty">
       <h2>No websites yet</h2>
       <p>Each website gets its own folder, PHP version and a free SSL certificate.</p>
-      <button v-if="isAdmin" class="button" type="button" @click="openForm">Add your first website</button>
+      <button class="button" type="button" @click="openForm">Add your first website</button>
     </section>
 
     <section v-else-if="sites.length" class="panel table-panel">
@@ -176,16 +191,26 @@ export const WebsiteDetailView = {
     const sslAction = useAction();
     const httpsAction = useAction();
     const deleteAction = useAction();
+    const ownerAction = useAction();
+    const isManager = computed(() => ["admin", "reseller"].includes(session.user?.role));
+    const owners = ref([]);
+    const owner = ref(null);
 
     function apply(data) {
       site.value = data;
       php.value = data.php_version;
       aliases.value = [...data.aliases];
+      owner.value = data.owner ? data.owner.id : null;
     }
 
     async function load() {
       try {
         apply(await api(`/api/websites/${props.domain}`));
+        if (isManager.value) {
+          const list = (await api("/api/users")).users;
+          if (session.user.role === "reseller") list.unshift({ id: session.user.id, username: session.user.username });
+          owners.value = list;
+        }
         await loadPhpVersions();
       } catch (err) {
         loadError.value = err.message;
@@ -204,6 +229,7 @@ export const WebsiteDetailView = {
       return api(`/api/websites/${props.domain}`, { method: "PATCH", body }).then(apply);
     }
     const savePhp = () => phpAction.run(() => patch({ php_version: php.value }), `Now running PHP ${php.value}.`);
+    const saveOwner = () => ownerAction.run(() => patch({ owner_id: owner.value }), "Owner changed.");
     const saveAliases = () => aliasAction.run(() => patch({ aliases: aliases.value }), "Domains saved.");
     function addAlias() {
       const name = newAlias.value.trim().toLowerCase();
@@ -244,6 +270,7 @@ export const WebsiteDetailView = {
 
     onMounted(load);
     return {
+      isManager, owners, owner, ownerAction, saveOwner,
       site, loadError, isAdmin, php, phpVersions, aliases, newAlias, email, confirm, removeFiles,
       phpAction, aliasAction, sslAction, httpsAction, deleteAction, ssl, siteUrl, aliasesChanged,
       savePhp, saveAliases, addAlias, removeAlias, issueSsl, toggleHttps, remove, navigate, formatDate,
@@ -301,6 +328,24 @@ export const WebsiteDetailView = {
           <p v-if="httpsAction.done" class="notice" role="status">{{ httpsAction.done }}</p>
         </section>
 
+        <section v-if="isManager && owners.length" class="panel">
+          <h2>Owner</h2>
+          <form class="inline-form" @submit.prevent="saveOwner">
+            <div class="field">
+              <label for="site-owner-change">Account</label>
+              <select id="site-owner-change" v-model="owner">
+                <option v-for="u in owners" :key="u.id" :value="u.id">{{ u.username }}</option>
+              </select>
+            </div>
+            <button class="button" type="submit" :disabled="ownerAction.busy || !site.owner || owner === site.owner.id">
+              {{ ownerAction.busy ? "Moving…" : "Move website" }}
+            </button>
+          </form>
+          <p class="muted hint">The owner sees and manages the site. Its databases come along; email and DNS stay with their own owner.</p>
+          <p v-if="ownerAction.error" class="alert" role="alert">{{ ownerAction.error }}</p>
+          <p v-if="ownerAction.done" class="notice" role="status">{{ ownerAction.done }}</p>
+        </section>
+
         <section class="panel">
           <h2>PHP</h2>
           <form class="inline-form" @submit.prevent="savePhp">
@@ -345,7 +390,7 @@ export const WebsiteDetailView = {
           <p v-if="aliasAction.done" class="notice" role="status">{{ aliasAction.done }}</p>
         </section>
 
-        <section v-if="isAdmin" class="panel panel-danger panel-wide">
+        <section class="panel panel-danger panel-wide">
           <h2>Delete website</h2>
           <p class="muted">The site stops working immediately and its certificate is removed from this server.</p>
           <label class="check">

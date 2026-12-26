@@ -76,6 +76,24 @@ MIGRATIONS: list[str] = [
         created_at INTEGER NOT NULL
     );
     """,
+    # 5: hosting packages, resellers' clients, signing in as another user
+    """
+    CREATE TABLE packages (
+        id            INTEGER PRIMARY KEY,
+        name          TEXT NOT NULL,
+        owner_id      INTEGER REFERENCES users(id) ON DELETE CASCADE,
+        max_websites  INTEGER,
+        max_databases INTEGER,
+        max_mailboxes INTEGER,
+        max_users     INTEGER,
+        created_at    INTEGER NOT NULL
+    );
+    CREATE UNIQUE INDEX packages_name ON packages(COALESCE(owner_id, 0), name COLLATE NOCASE);
+    ALTER TABLE users ADD COLUMN package_id INTEGER REFERENCES packages(id) ON DELETE SET NULL;
+    ALTER TABLE users ADD COLUMN parent_id INTEGER REFERENCES users(id) ON DELETE RESTRICT;
+    ALTER TABLE users ADD COLUMN email TEXT;
+    ALTER TABLE sessions ADD COLUMN impersonator_id INTEGER REFERENCES users(id) ON DELETE CASCADE;
+    """,
 ]
 
 

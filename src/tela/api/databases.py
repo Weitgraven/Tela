@@ -6,7 +6,7 @@ from __future__ import annotations
 from fastapi import APIRouter, Request, status
 from pydantic import BaseModel, Field
 
-from .. import auth
+from .. import accounts, auth
 from ..deps import Agent, CurrentPrincipal, Db, client_ip
 from .common import call_agent
 from .websites import _authorize, _normalize, _owners, _visible
@@ -40,7 +40,9 @@ def create_database(
     body: CreateBody, request: Request, principal: CurrentPrincipal, db: Db, agent: Agent
 ):
     domain = _normalize(body.domain)
-    _authorize(db, principal, domain)
+    meta = _authorize(db, principal, domain)
+    if meta and meta["owner"]:
+        accounts.check_limit(db, agent, meta["owner"]["id"], "databases")
     result = call_agent(
         agent,
         "database.create",

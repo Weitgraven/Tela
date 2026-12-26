@@ -6,6 +6,7 @@ import { DnsView, DnsZoneView } from "./js/dns.js";
 import { EmailView, EmailDomainView } from "./js/email.js";
 import { BackupsView } from "./js/backups.js";
 import { WordPressView } from "./js/wordpress.js";
+import { UsersView, AccountView, OverviewView } from "./js/users.js";
 
 // ---------------------------------------------------------------------------
 // Navigation
@@ -19,12 +20,8 @@ const SECTIONS = [
   { path: "/email", label: "Email" },
   { path: "/backups", label: "Backups" },
   { path: "/wordpress", label: "WordPress" },
-  {
-    path: "/users",
-    label: "Users",
-    soon: true,
-    plan: ["Accounts for your clients", "Hosting packages with limits", "Resellers"],
-  },
+  { path: "/users", label: "Users", roles: ["admin", "reseller"] },
+  { path: "/account", label: "Account", hidden: true },
 ];
 
 // ---------------------------------------------------------------------------
@@ -193,7 +190,7 @@ const PlannedView = {
 const ShellView = {
   components: {
     DashboardView, PlannedView, WebsitesView, WebsiteDetailView, DatabasesView, DnsView, DnsZoneView,
-    EmailView, EmailDomainView, BackupsView, WordPressView,
+    EmailView, EmailDomainView, BackupsView, WordPressView, UsersView, AccountView, OverviewView,
   },
   setup() {
     const current = computed(
@@ -222,13 +219,33 @@ const ShellView = {
       } finally {
         session.user = null;
         session.csrf = "";
+        session.impersonator = null;
         busy.value = false;
         navigate("/");
       }
     }
 
     const roleNames = { admin: "Administrator", reseller: "Reseller", user: "Client" };
-    return { sections: SECTIONS, current, detail, dnsZone, mailDomain, route, session, navigate, signOut, busy, roleNames };
+    const sections = computed(() =>
+      SECTIONS.filter((s) => !s.hidden && (!s.roles || s.roles.includes(session.user.role))).map((s) =>
+        s.path === "/users" && session.user.role === "reseller" ? { ...s, label: "Clients" } : s,
+      ),
+    );
+
+    async function back() {
+      busy.value = true;
+      try {
+        const data = await api("/api/auth/back", { method: "POST" });
+        session.user = data.user;
+        session.csrf = data.csrf;
+        session.impersonator = null;
+        navigate("/users");
+      } finally {
+        busy.value = false;
+      }
+    }
+
+    return { sections, current, detail, dnsZone, mailDomain, route, session, navigate, signOut, back, busy, roleNames };
   },
   template: `
     <div class="shell">
@@ -247,12 +264,18 @@ const ShellView = {
           </ul>
         </nav>
         <div class="sidebar-user">
-          <div><strong>{{ session.user.username }}</strong><span>{{ roleNames[session.user.role] }}</span></div>
+          <a href="/account" class="sidebar-account" title="Your account" :aria-current="current.path === '/account' ? 'page' : null" @click.prevent="navigate('/account')">
+            <strong>{{ session.user.username }}</strong><span>{{ roleNames[session.user.role] }}</span></a>
           <button class="button button-quiet" type="button" :disabled="busy" @click="signOut">Sign out</button>
         </div>
       </aside>
       <main class="main">
-        <DashboardView v-if="current.path === '/'" />
+        <div v-if="session.impersonator" class="impersonating" role="status">
+          <span>You're signed in as <strong>{{ session.user.username }}</strong>, seeing what they see.</span>
+          <button class="button button-small" type="button" :disabled="busy" @click="back">Back to {{ session.impersonator.username }}</button>
+        </div>
+        <DashboardView v-if="current.path === '/' && session.user.role === 'admin'" />
+        <OverviewView v-else-if="current.path === '/'" />
         <WebsiteDetailView v-else-if="detail" :key="detail" :domain="detail" />
         <WebsitesView v-else-if="current.path === '/websites'" />
         <DatabasesView v-else-if="current.path === '/databases'" />
@@ -262,6 +285,8 @@ const ShellView = {
         <EmailView v-else-if="current.path === '/email'" />
         <BackupsView v-else-if="current.path === '/backups'" />
         <WordPressView v-else-if="current.path === '/wordpress'" />
+        <UsersView v-else-if="current.path === '/users'" />
+        <AccountView v-else-if="current.path === '/account'" />
         <PlannedView v-else :section="current" />
       </main>
     </div>
@@ -276,6 +301,7 @@ const App = {
         const data = await api("/api/auth/me");
         session.user = data.user;
         session.csrf = data.csrf;
+        session.impersonator = data.impersonator;
       } catch {
         // not signed in
       } finally {

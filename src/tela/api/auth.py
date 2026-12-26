@@ -52,6 +52,52 @@ def logout(principal: CurrentPrincipal, request: Request, response: Response, db
     return {"ok": True}
 
 
+def _impersonator(db, principal) -> dict | None:
+    if not principal.impersonator_id:
+        return None
+    row = db.execute(
+        "SELECT id, username FROM users WHERE id = ?", (principal.impersonator_id,)
+    ).fetchone()
+    return {"id": row["id"], "username": row["username"]} if row else None
+
+
 @router.get("/me")
-def me(principal: CurrentPrincipal):
-    return {"user": principal.user.public(), "csrf": principal.csrf_token}
+def me(principal: CurrentPrincipal, db: Db):
+    return {
+        "user": principal.user.public(),
+        "csrf": principal.csrf_token,
+        "impersonator": _impersonator(db, principal),
+    }
+
+
+@router.post("/back")
+def back(principal: CurrentPrincipal, request: Request, response: Response, db: Db, config: Cfg):
+    """End "sign in as": back to the administrator's or reseller's own account."""
+    original = _impersonator(db, principal)
+    if original is None:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, "you're signed in as yourself")
+    auth.logout(db, principal.token)
+    session = auth.create_session(
+        db,
+        original["id"],
+        ip=client_ip(request),
+        user_agent=request.headers.get("user-agent", ""),
+        session_hours=config.session_hours,
+    )
+    auth.audit(
+        db,
+        "auth.back",
+        user_id=original["id"],
+        ip=client_ip(request),
+        detail=principal.user.username,
+    )
+    response.set_cookie(
+        SESSION_COOKIE,
+        session.token,
+        max_age=config.session_hours * 3600,
+        httponly=True,
+        secure=config.tls_enabled,
+        samesite="strict",
+        path="/",
+    )
+    return {"user": session.user.public(), "csrf": session.csrf_token}

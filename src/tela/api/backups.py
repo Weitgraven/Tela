@@ -91,7 +91,7 @@ def _audit(db: sqlite3.Connection, request: Request, principal: Principal, event
 
 def _own_domains(db: sqlite3.Connection, principal: Principal) -> set[str]:
     return {d for d, meta in _owners(db).items()
-            if meta["owner"] and meta["owner"]["id"] == principal.user.id}  # fmt: skip
+            if meta["owner"] and principal.manages(meta["owner"]["id"])}  # fmt: skip
 
 
 def _may_see(job: dict[str, Any], principal: Principal, own: set[str]) -> bool:

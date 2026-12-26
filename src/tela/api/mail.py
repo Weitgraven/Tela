@@ -10,7 +10,7 @@ import time
 from fastapi import APIRouter, HTTPException, Request, status
 from pydantic import BaseModel, Field
 
-from .. import auth
+from .. import accounts, auth
 from ..deps import AdminPrincipal, Agent, CurrentPrincipal, Db, Principal, client_ip
 from .common import call_agent
 from .websites import _normalize
@@ -61,12 +61,14 @@ def _owners(db: sqlite3.Connection) -> dict[str, int | None]:
     }
 
 
-def _authorize(db: sqlite3.Connection, principal: Principal, domain: str) -> None:
-    if principal.user.role == "admin":
-        return
+def _authorize(db: sqlite3.Connection, principal: Principal, domain: str) -> int | None:
+    """Refuse unless this user manages the mail domain; returns its owner."""
     row = db.execute("SELECT owner_id FROM mail_domains WHERE domain = ?", (domain,)).fetchone()
-    if row is None or row["owner_id"] != principal.user.id:
+    if principal.is_admin:
+        return row["owner_id"] if row else None
+    if row is None or not principal.manages(row["owner_id"]):
         raise HTTPException(status.HTTP_404_NOT_FOUND, f"{domain} isn't set up for email")
+    return row["owner_id"]
 
 
 def _audit(db: sqlite3.Connection, request: Request, principal: Principal, event: str,
@@ -102,9 +104,10 @@ def issue_ssl(body: SslBody, request: Request, admin: AdminPrincipal, db: Db, ag
 def list_domains(principal: CurrentPrincipal, db: Db, agent: Agent):
     owners = _owners(db)
     domains = call_agent(agent, "mail.domain.list")
-    admin = principal.user.role == "admin"
-    return {"domains": [d for d in domains
-                        if admin or owners.get(d["domain"]) == principal.user.id]}  # fmt: skip
+    visible = [
+        d for d in domains if principal.is_admin or principal.manages(owners.get(d["domain"]))
+    ]
+    return {"domains": visible}
 
 
 @router.post("/domains", status_code=status.HTTP_201_CREATED)
@@ -112,24 +115,24 @@ def create_domain(body: DomainBody, request: Request, principal: CurrentPrincipa
                   agent: Agent):  # fmt: skip
     domain = _normalize(body.domain)
     site = db.execute("SELECT owner_id FROM websites WHERE domain = ?", (domain,)).fetchone()
-    if principal.user.role == "admin":
+    if principal.is_admin:
         owner_id = body.owner_id
         if owner_id is None:
             owner_id = site["owner_id"] if site else principal.user.id
         if not db.execute("SELECT 1 FROM users WHERE id = ?", (owner_id,)).fetchone():
             raise HTTPException(status.HTTP_400_BAD_REQUEST, "owner does not exist")
     else:
-        # Users may add email only for domains of their own websites.
-        if site is None or site["owner_id"] != principal.user.id:
+        # Others may add email only for domains of websites they manage.
+        if site is None or not principal.manages(site["owner_id"]):
             raise HTTPException(
                 status.HTTP_403_FORBIDDEN, "you can add email only for your own websites' domains"
             )
-        owner_id = principal.user.id
+        owner_id = site["owner_id"]
     # Records go into the zone only if this user may manage that zone.
     add_dns = body.dns
-    if add_dns and principal.user.role != "admin":
+    if add_dns and not principal.is_admin:
         zone = db.execute("SELECT owner_id FROM dns_zones WHERE zone = ?", (domain,)).fetchone()
-        add_dns = zone is not None and zone["owner_id"] == principal.user.id
+        add_dns = zone is not None and principal.manages(zone["owner_id"])
     result = call_agent(agent, "mail.domain.create", {"domain": domain, "dns": add_dns})
     db.execute(
         "INSERT INTO mail_domains (domain, owner_id, created_at) VALUES (?, ?, ?)"
@@ -167,9 +170,9 @@ def add_dns_records(domain: str, request: Request, principal: CurrentPrincipal, 
     _authorize(db, principal, domain)
     info = call_agent(agent, "mail.domain.get", {"domain": domain})
     zone = info.get("dns_zone")
-    if principal.user.role != "admin" and zone:
+    if not principal.is_admin and zone:
         row = db.execute("SELECT owner_id FROM dns_zones WHERE zone = ?", (zone,)).fetchone()
-        if row is None or row["owner_id"] != principal.user.id:
+        if row is None or not principal.manages(row["owner_id"]):
             raise HTTPException(status.HTTP_403_FORBIDDEN, f"you can't change the DNS zone {zone}")
     result = call_agent(agent, "mail.domain.dns", {"domain": domain})
     _audit(db, request, principal, "mail.domain.dns", domain)
@@ -180,7 +183,9 @@ def add_dns_records(domain: str, request: Request, principal: CurrentPrincipal, 
 def create_mailbox(domain: str, body: MailboxBody, request: Request, principal: CurrentPrincipal,
                    db: Db, agent: Agent):  # fmt: skip
     domain = _normalize(domain)
-    _authorize(db, principal, domain)
+    owner_id = _authorize(db, principal, domain)
+    if owner_id is not None:
+        accounts.check_limit(db, agent, owner_id, "mailboxes")
     result = call_agent(agent, "mail.mailbox.create", {"domain": domain, **body.model_dump()})
     _audit(db, request, principal, "mail.mailbox.create", result["address"])
     return result

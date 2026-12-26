@@ -138,6 +138,7 @@ def host(tmp_path, monkeypatch):
         "TELA_WEBMAIL_ROOT": tmp_path / "webmail",
         "TELA_BACKUP_STAGING": tmp_path / "backup-staging",
         "TELA_PANEL_DATA": tmp_path / "panel-data",
+        "TELA_SUSPENDED_ROOT": tmp_path / "suspended",
     }
     for key, value in env.items():
         monkeypatch.setenv(key, str(value))

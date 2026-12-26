@@ -46,6 +46,7 @@ class Site:
     ssl_expires_at: int | None = None
     created_at: int = 0
     databases: list[str] = field(default_factory=list)
+    suspended: bool = False
 
     @property
     def processor(self) -> str:
@@ -73,6 +74,7 @@ class Site:
             "ssl_expires_at": self.ssl_expires_at,
             "created_at": self.created_at,
             "databases": self.databases,
+            "suspended": self.suspended,
         }
 
     @classmethod
@@ -90,6 +92,7 @@ class Site:
             ssl_expires_at=data.get("ssl_expires_at"),
             created_at=int(data.get("created_at", 0)),
             databases=list(data.get("databases", [])),
+            suspended=bool(data.get("suspended", False)),
         )
 
 
@@ -173,7 +176,65 @@ def render_vhost_block(site: Site, paths: Paths) -> str:
     )
 
 
+SUSPENDED_PAGE = """<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width">
+<title>Website unavailable</title>
+<body style="font-family:system-ui,sans-serif;margin:5rem auto;max-width:30rem;padding:0 1rem">
+<h1 style="font-weight:600">This website is unavailable</h1>
+<p>It has been suspended. If it's yours, contact your hosting provider.</p>
+</body></html>
+"""
+
+
+def render_suspended_vhconf(site: Site, paths: Paths) -> str:
+    """A suspended site serves one static page; its files and PHP stay off. The
+    ACME context stays, so its certificate keeps renewing."""
+    lines = [
+        HEADER,
+        _kv("docRoot", str(paths.suspended_root), 0),
+        _kv("vhDomain", site.domain, 0),
+    ]
+    if site.aliases:
+        lines.append(_kv("vhAliases", ", ".join(site.aliases), 0))
+    lines += [
+        "\nindex {\n",
+        _kv("useServer", 0),
+        _kv("indexFiles", "index.html"),
+        _kv("autoIndex", 0),
+        "}\n",
+        "\ncontext /.well-known/acme-challenge/ {\n",
+        _kv("location", "$VH_ROOT/.acme/.well-known/acme-challenge/"),
+        _kv("allowBrowse", 1),
+        "  rewrite {\n",
+        _kv("enable", 0, 4),
+        "  }\n",
+        _kv("addDefaultCharset", "off"),
+        "}\n",
+        "\nrewrite {\n",
+        _kv("enable", 1),
+        _kv("autoLoadHtaccess", 0),
+        "  rules <<<END_rules\n",
+        "RewriteCond %{REQUEST_URI} !^/\\.well-known/acme-challenge/\n",
+        "RewriteCond %{REQUEST_URI} !^/index\\.html$\n",
+        "RewriteRule .* /index.html [L]\n",
+        "END_rules\n",
+        "}\n",
+    ]
+    if site.ssl_cert and site.ssl_key:
+        lines += [
+            "\nvhssl {\n",
+            _kv("keyFile", site.ssl_key),
+            _kv("certFile", site.ssl_cert),
+            _kv("certChain", 1),
+            _kv("sslProtocol", 24),
+            "}\n",
+        ]
+    return "".join(lines)
+
+
 def render_vhconf(site: Site, paths: Paths) -> str:
+    if site.suspended:
+        return render_suspended_vhconf(site, paths)
     lsphp = paths.ols_root / f"lsphp{site.php_version.replace('.', '')}" / "bin" / "lsphp"
     lines = [
         HEADER,

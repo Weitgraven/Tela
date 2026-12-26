@@ -2,7 +2,7 @@ import { reactive, ref } from "../vendor/vue.esm-browser.prod.js";
 
 // Shared state, API access, formatting and routing.
 
-export const session = reactive({ user: null, csrf: "", checked: false });
+export const session = reactive({ user: null, csrf: "", impersonator: null, checked: false });
 
 export class ApiError extends Error {
   constructor(status, message) {

@@ -4,9 +4,9 @@ Tela is a free, open-source web hosting control panel: websites, email, DNS,
 databases and backups on your own server, managed from one panel. Every
 feature is free. There are no paid add-ons and no premium tier.
 
-> **Status: early development.** Milestones 1–7 (installer, login,
+> **Status: early development.** Milestones 1–8 (installer, login,
 > dashboard, websites with SSL, databases with phpMyAdmin, DNS, email,
-> backups, WordPress) are done. Hosting features are being added milestone by milestone, see the
+> backups, WordPress, users and packages) are done. Hosting features are being added milestone by milestone, see the
 > [roadmap](#roadmap). Don't run it on a
 > production server yet.
 
@@ -224,6 +224,37 @@ WP-CLI runs as the website's own user with the website's PHP version. For your
 own use there's the `wp` command, e.g.
 `sudo -u <site user> wp --path=/home/<domain>/public_html plugin list`.
 
+## Users, packages and resellers
+
+There are three kinds of accounts:
+
+- **Administrators** manage the whole server.
+- **Clients** see and manage only their own websites, databases, email, DNS
+  zones and WordPress sites, and add websites themselves.
+- **Resellers** have clients of their own: they add client accounts, make
+  their own packages and manage their clients' things.
+
+**Users → Packages** sets how many websites, databases and mailboxes an
+account may have (an empty field means no limit). A reseller's package also
+limits their number of client accounts, and counts the reseller's own things
+together with all of their clients'. Resellers give their clients one of their
+own packages.
+
+Under **Users → Accounts** you add accounts (Tela makes the password and shows
+it once), change their package, give them a new password, and:
+
+- **Suspend**: the account can't sign in and its websites show a "suspended"
+  page instead of the site. Suspending a reseller suspends its clients too.
+  Email keeps working.
+- **Sign in as**: see the panel exactly as that client does. A bar at the top
+  takes you back to your own account.
+- **Delete**: only for an account that has nothing left; delete or move its
+  websites (Websites → a site → Owner), mail domains and DNS zones first.
+
+Everyone can change their own password under **Account** (click your name at
+the bottom of the menu), and clients see their package's use on the
+dashboard. Disk space isn't limited yet.
+
 ## The `tela` command
 
 ```bash
@@ -316,7 +347,7 @@ reload.
 5. ~~Email: Postfix, Dovecot, Rspamd, DKIM/SPF/DMARC, webmail~~
 6. ~~Backups: restic to S3, Backblaze B2 or SFTP, scheduled, with restore~~
 7. ~~WordPress: install, staging, cloning, updates~~
-8. Users: client accounts, hosting packages, resellers
+8. ~~Users: client accounts, hosting packages, resellers~~
 9. Firewall and Fail2ban management, two-factor authentication
 
 ## License

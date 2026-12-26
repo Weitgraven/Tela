@@ -47,14 +47,14 @@ def _owners(db: sqlite3.Connection) -> dict[str, int | None]:
 
 
 def _may_manage(principal: Principal, owner_id: int | None) -> bool:
-    return principal.user.role == "admin" or owner_id == principal.user.id
+    return principal.is_admin or principal.manages(owner_id)
 
 
 def _authorize(db: sqlite3.Connection, principal: Principal, zone: str) -> None:
     row = db.execute("SELECT owner_id FROM dns_zones WHERE zone = ?", (zone,)).fetchone()
-    if principal.user.role == "admin":
+    if principal.is_admin:
         return
-    if row is None or row["owner_id"] != principal.user.id:
+    if row is None or not principal.manages(row["owner_id"]):
         raise HTTPException(status.HTTP_404_NOT_FOUND, f"no DNS zone {zone}")
 
 

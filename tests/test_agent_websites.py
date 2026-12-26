@@ -235,3 +235,27 @@ def test_htaccess_change_reloads_web_server(host):
     assert watch.check(paths) is False
     os.utime(htaccess, ns=(1, 1))
     assert watch.check(paths) is True
+
+
+def test_suspend_and_resume(host):
+    from tela_agent import ols
+
+    fake, paths = host
+    websites.create_site({"domain": "shop.nl", "php_version": "8.3"})
+    websites.create_site({"domain": "other.nl", "php_version": "8.3"})
+    vhconf = paths.vhost_conf_root / "shop.nl" / "vhconf.conf"
+    assert websites.suspend_sites({"domains": ["shop.nl"], "suspended": True}) == {
+        "changed": ["shop.nl"]
+    }
+    text = vhconf.read_text()
+    assert f"docRoot                 {paths.suspended_root}" in text
+    assert "extprocessor" not in text and "acme-challenge" in text
+    assert (paths.suspended_root / "index.html").read_text() == ols.SUSPENDED_PAGE
+    assert websites.get_site({"domain": "shop.nl"})["suspended"] is True
+    assert "extprocessor" in (paths.vhost_conf_root / "other.nl" / "vhconf.conf").read_text()
+    # Already suspended: nothing to do, no reload.
+    before = fake.reloads
+    assert websites.suspend_sites({"domains": ["shop.nl"], "suspended": True}) == {"changed": []}
+    assert fake.reloads == before
+    websites.suspend_sites({"domains": ["shop.nl"], "suspended": False})
+    assert "$VH_ROOT/public_html" in vhconf.read_text()

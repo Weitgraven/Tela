@@ -31,6 +31,7 @@ class Paths:
     backup_staging: Path = Path("/var/lib/tela-backup")
     panel_data: Path = Path("/var/lib/tela")
     wp_cli: Path = Path("/usr/local/lib/tela/wp-cli.phar")
+    suspended_root: Path = Path("/var/lib/tela-suspended")
 
     @property
     def httpd_config(self) -> Path:
@@ -126,5 +127,6 @@ def load() -> Paths:
         webmail_root=Path(env("TELA_WEBMAIL_ROOT", str(base.webmail_root))),
         backup_staging=Path(env("TELA_BACKUP_STAGING", str(base.backup_staging))),
         wp_cli=Path(env("TELA_WP_CLI", str(base.wp_cli))),
+        suspended_root=Path(env("TELA_SUSPENDED_ROOT", str(base.suspended_root))),
         panel_data=Path(env("TELA_PANEL_DATA", panel_paths.get("data_dir", str(base.panel_data)))),
     )

@@ -86,7 +86,12 @@ def test_clients_only_see_their_own_sites(admin_client, client, config):
     assert client.get("/api/websites/admins.com").status_code == 404
     assert client.patch("/api/websites/admins.com", json={"php_version": "8.2"}).status_code == 404
     assert client.patch("/api/websites/bobs.com", json={"php_version": "8.2"}).status_code == 200
-    # Creating and deleting sites is for administrators.
-    assert add_site(client, "new.com").status_code == 403
-    r = client.request("DELETE", "/api/websites/bobs.com", json={"confirm": "bobs.com"})
-    assert r.status_code == 403
+    # Clients add and remove their own websites (within their package).
+    r = add_site(client, "new.com")
+    assert r.status_code == 201 and r.json()["owner"]["username"] == "bob"
+    r = client.request("DELETE", "/api/websites/admins.com", json={"confirm": "admins.com"})
+    assert r.status_code == 404
+    r = client.request("DELETE", "/api/websites/new.com", json={"confirm": "new.com"})
+    assert r.status_code == 200
+    # Moving a site to another account is for administrators and resellers.
+    assert client.patch("/api/websites/bobs.com", json={"owner_id": 1}).status_code == 403

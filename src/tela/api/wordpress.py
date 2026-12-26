@@ -10,7 +10,7 @@ from typing import Any
 from fastapi import APIRouter, HTTPException, Request, status
 from pydantic import BaseModel, Field
 
-from .. import auth
+from .. import accounts, auth
 from ..deps import Agent, CurrentPrincipal, Db, Principal, client_ip
 from .common import call_agent
 from .websites import _authorize, _normalize, _owners, _visible
@@ -49,12 +49,14 @@ def _audit(
 
 def _create_site(db: sqlite3.Connection, agent: Agent, domain: str, source: str) -> dict[str, Any]:
     """A new website with the same PHP version and owner as `source`."""
+    meta = _owners(db).get(source)
+    owner_id = meta["owner"]["id"] if meta and meta["owner"] else None
+    if owner_id is not None:
+        accounts.check_limit(db, agent, owner_id, "websites")
     php = call_agent(agent, "website.get", {"domain": source})["php_version"]
     site = call_agent(
         agent, "website.create", {"domain": domain, "php_version": php, "include_www": False}
     )
-    meta = _owners(db).get(source)
-    owner_id = meta["owner"]["id"] if meta and meta["owner"] else None
     db.execute(
         "INSERT INTO websites (domain, owner_id, created_at) VALUES (?, ?, ?)"
         " ON CONFLICT(domain) DO UPDATE SET owner_id = excluded.owner_id",
@@ -77,7 +79,7 @@ def _visible_domains(db: sqlite3.Connection, principal: Principal) -> set[str]:
 @router.get("/sites")
 def list_sites(principal: CurrentPrincipal, db: Db, agent: Agent):
     visible = _visible_domains(db, principal)
-    admin = principal.user.role == "admin"
+    admin = principal.is_admin
     sites = call_agent(agent, "wordpress.list")
     return {"sites": [s for s in sites if admin or s["domain"] in visible]}
 

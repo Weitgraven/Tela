@@ -329,6 +329,42 @@ def update_site(params: dict[str, Any]) -> dict[str, Any]:
     return _live_ssl(paths, site)
 
 
+@action("website.suspend")
+def suspend_sites(params: dict[str, Any]) -> dict[str, Any]:
+    """Take websites offline (a static "suspended" page) or bring them back.
+    Several at once, with one reload: a client's or reseller's whole account."""
+    paths = _paths()
+    raw = params.get("domains")
+    if not isinstance(raw, list) or len(raw) > 5000:
+        raise ActionError("invalid list of websites")
+    wanted = {validate.domain(d) for d in raw}
+    suspended = validate.boolean(params.get("suspended"))
+    from ..ols import SUSPENDED_PAGE
+
+    root = paths.suspended_root
+    root.mkdir(parents=True, exist_ok=True)
+    root.chmod(0o755)
+    page = root / "index.html"
+    if not page.exists() or page.read_text() != SUSPENDED_PAGE:
+        sysops.write_atomic(page, SUSPENDED_PAGE, 0o644)
+    with _lock:
+        sites = load_sites(paths)
+        changed = [s for s in sites if s.domain in wanted and s.suspended != suspended]
+        if not changed:
+            return {"changed": []}
+        originals = [Site.from_dict(s.to_dict()) for s in changed]
+        for site in changed:
+            site.suspended = suspended
+            _save_site(paths, site)
+        try:
+            _apply(paths, sites)
+        except Exception:
+            for original in originals:
+                _save_site(paths, original)
+            raise
+    return {"changed": sorted(s.domain for s in changed)}
+
+
 @action("website.delete")
 def delete_site(params: dict[str, Any]) -> dict[str, Any]:
     paths = _paths()

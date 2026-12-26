@@ -113,6 +113,15 @@ def set_password(conn: sqlite3.Connection, username: str, password: str) -> None
         )
 
 
+def verify_password(conn: sqlite3.Connection, user_id: int, password: str) -> bool:
+    row = conn.execute("SELECT password_hash FROM users WHERE id = ?", (user_id,)).fetchone()
+    try:
+        _hasher.verify(row["password_hash"] if row else _DUMMY_HASH, password)
+    except (VerifyMismatchError, VerificationError, InvalidHashError):
+        return False
+    return row is not None
+
+
 def count_users(conn: sqlite3.Connection) -> int:
     return int(conn.execute("SELECT COUNT(*) FROM users").fetchone()[0])
 
@@ -144,7 +153,9 @@ def login(
     _check_throttle(conn, ip, username)
 
     row = conn.execute(
-        "SELECT id, username, role, password_hash, disabled FROM users WHERE username = ?",
+        "SELECT u.id, u.username, u.role, u.password_hash,"
+        " u.disabled OR COALESCE(p.disabled, 0) AS disabled"
+        " FROM users u LEFT JOIN users p ON p.id = u.parent_id WHERE u.username = ?",
         (username,),
     ).fetchone()
 
@@ -171,40 +182,61 @@ def login(
             (_hasher.hash(password), row["id"]),
         )
 
+    session = create_session(conn, row["id"], ip=ip, user_agent=user_agent,
+                             session_hours=session_hours)  # fmt: skip
+    conn.execute("UPDATE users SET last_login_at = ? WHERE id = ?", (now, row["id"]))
+    return session
+
+
+def create_session(
+    conn: sqlite3.Connection,
+    user_id: int,
+    *,
+    ip: str,
+    user_agent: str,
+    session_hours: int,
+    impersonator_id: int | None = None,
+) -> Session:
+    now = _now()
     token = secrets.token_urlsafe(32)
     csrf = secrets.token_urlsafe(32)
+    row = conn.execute("SELECT id, username, role FROM users WHERE id = ?", (user_id,)).fetchone()
+    if row is None:
+        raise AuthError("no such user")
     with transaction(conn):
         conn.execute("DELETE FROM sessions WHERE expires_at < ?", (now,))
         conn.execute(
             "INSERT INTO sessions (token_hash, user_id, csrf_token, created_at, expires_at,"
-            " last_seen_at, ip, user_agent) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+            " last_seen_at, ip, user_agent, impersonator_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
             (
                 _hash_token(token),
-                row["id"],
+                user_id,
                 csrf,
                 now,
                 now + session_hours * 3600,
                 now,
                 ip,
                 user_agent[:300],
+                impersonator_id,
             ),
         )
-        conn.execute("UPDATE users SET last_login_at = ? WHERE id = ?", (now, row["id"]))
     user = User(id=row["id"], username=row["username"], role=row["role"])
     return Session(token=token, csrf_token=csrf, user=user)
 
 
 def resolve_session(
     conn: sqlite3.Connection, token: str, *, idle_minutes: int
-) -> tuple[User, str] | None:
-    """Return (user, csrf_token) for a valid session token, or None."""
+) -> tuple[User, str, int | None] | None:
+    """Return (user, csrf_token, impersonator id) for a valid session token, or None."""
     if not token or len(token) > 128:
         return None
     now = _now()
     row = conn.execute(
         "SELECT s.token_hash, s.csrf_token, s.expires_at, s.last_seen_at,"
-        " u.id, u.username, u.role, u.disabled"
-        " FROM sessions s JOIN users u ON u.id = s.user_id WHERE s.token_hash = ?",
+        " s.impersonator_id, u.id, u.username, u.role,"
+        " u.disabled OR COALESCE(p.disabled, 0) AS disabled"
+        " FROM sessions s JOIN users u ON u.id = s.user_id"
+        " LEFT JOIN users p ON p.id = u.parent_id WHERE s.token_hash = ?",
         (_hash_token(token),),
     ).fetchone()
     if row is None:
@@ -218,7 +250,7 @@ def resolve_session(
             (now, row["token_hash"]),
         )
     user = User(id=row["id"], username=row["username"], role=row["role"])
-    return user, row["csrf_token"]
+    return user, row["csrf_token"], row["impersonator_id"]
 
 
 def logout(conn: sqlite3.Connection, token: str) -> None:
