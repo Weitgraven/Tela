@@ -1,16 +1,32 @@
-# Tela
+<!-- Made by tools/make_readme.py. Change the text there, not here. -->
 
-Tela is a free, open-source web hosting control panel: websites, email, DNS,
-databases and backups on your own server, managed from one panel. Every
-feature is free. There are no paid add-ons and no premium tier.
+<h1 align="center"><img src="docs/readme/hero.svg" width="100%" alt="Tela: a free web hosting control panel for your own server. Version 0.8.0, for Ubuntu 24.04 and 26.04. Next to it, the Websites page of the panel."></h1>
 
-> **Status: early development.** Milestones 1–8 (installer, login,
-> dashboard, websites with SSL, databases with phpMyAdmin, DNS, email,
-> backups, WordPress, users and packages) are done. Hosting features are being added milestone by milestone, see the
-> [roadmap](#roadmap). Don't run it on a
-> production server yet.
+<p align="center">Websites, email, DNS, databases, WordPress and backups on your own server,
+managed from one panel. Every feature is free: there are no paid add-ons and no premium tier.</p>
 
-## Install
+<p align="center">
+  <a href="#install"><img src="docs/readme/btn_install.svg" width="32%" alt="Install it"></a>
+  <a href="#features"><img src="docs/readme/btn_features.svg" width="32%" alt="What you get"></a>
+  <a href="#status"><img src="docs/readme/btn_status.svg" width="32%" alt="What works now"></a>
+</p>
+
+<p align="center">
+  <a href="#how"><img src="docs/readme/btn_how.svg" width="32%" alt="How it works"></a>
+  <a href="#roadmap"><img src="docs/readme/btn_roadmap.svg" width="32%" alt="Roadmap"></a>
+  <a href="#development"><img src="docs/readme/btn_dev.svg" width="32%" alt="Development"></a>
+</p>
+
+<img src="docs/readme/screen_email.svg" width="100%" alt="The Email page for example.com in the Tela panel: three mailboxes with their storage use and size limit, a forwarder, and buttons for a new password, a size limit, turning off sign-in and deleting.">
+
+<p align="center"><sub>Screenshots: the panel running locally with <code>tools/devserver.py</code>
+(simulated system services) and example data put in by <code>tools/capture_readme.py</code>.</sub></p>
+
+<img src="docs/readme/status.svg" width="100%" alt="Early development: 8 of 9 milestones are done. Don&#x27;t run it on a production server yet. Tried on a real server: On Ubuntu 26.04: Websites and Let&#x27;s Encrypt SSL; Databases and phpMyAdmin sign-on; Email: sending, receiving, webmail; WordPress install and editor. Not yet on a server: DNS: Cloudflare and Tela DNS; Backups and restore; WordPress staging, push and copy; Users, packages, resellers. These pass the automated tests.">
+
+<a id="install"></a>
+
+<img src="docs/readme/head_install.svg" width="100%" alt="Install it">
 
 On a fresh **Ubuntu 24.04 or 26.04** server (2 GB memory or more), as root:
 
@@ -18,38 +34,37 @@ On a fresh **Ubuntu 24.04 or 26.04** server (2 GB memory or more), as root:
 curl -sSL https://raw.githubusercontent.com/Weitgraven/Tela/main/install.sh | sudo bash
 ```
 
-When it finishes, the installer prints the panel address and the admin
-password:
-
-```
-  Panel     https://203.0.113.10:8090
-  Username  admin
-  Password  ••••••••••••••••••••
-```
-
-The panel uses a self-signed certificate at first, so your browser shows a
-warning on the first visit. The credentials are also saved in
+When it finishes, the installer prints the panel address (port 8090) and the
+admin password. The panel uses a self-signed certificate at first, so your
+browser warns on the first visit. The credentials are also saved in
 `/root/tela-credentials.txt`, readable by root only.
 
-### Options
+To upgrade, run the same command again. Your sites, databases, accounts,
+configuration and credentials are left alone.
+
+<details>
+<summary><b>Installer options</b></summary>
 
 ```bash
 curl -sSL https://raw.githubusercontent.com/Weitgraven/Tela/main/install.sh \
   | sudo bash -s -- --hostname server1.example.com --port 8090 --php 8.3
 ```
 
-| Option | Default | |
-| --- | --- | --- |
-| `--hostname NAME` | unchanged | Set the server's hostname |
-| `--port PORT` | `8090` | Port the panel listens on |
-| `--php VERSION` | `8.3` | Default PHP version |
-| `--branch NAME` | `main` | Git branch to install |
-| `--with-dns-server` | off | Also run Tela's own DNS server (PowerDNS, port 53) |
+| Option | |
+| --- | --- |
+| `--hostname NAME` | Set the server hostname (e.g. server1.example.com) |
+| `--port PORT` | Panel port (default 8090) |
+| `--php VERSION` | Default PHP version (default 8.3) |
+| `--branch NAME` | Git branch to install from (default main) |
+| `--with-dns-server` | Also run an authoritative DNS server (PowerDNS, port 53) |
 
-PHP 8.1, 8.2, 8.3 and 8.4 are installed so each website can choose its own.
-Set `TELA_PHP_VERSIONS` to install a different set.
+PHP 8.1, 8.2, 8.3 and 8.4 are installed so each website can choose its own. Set
+`TELA_PHP_VERSIONS` to install a different set.
 
-### What gets installed
+</details>
+
+<details>
+<summary><b>What gets installed</b></summary>
 
 | Component | Purpose |
 | --- | --- |
@@ -61,16 +76,38 @@ Set `TELA_PHP_VERSIONS` to install a different set.
 | Dovecot | Mailboxes over IMAP (993, 143) and POP3 (995, 110) |
 | Rspamd + Redis | Spam filtering and DKIM signing |
 | Roundcube | Webmail on the mail server's host name |
-| WP-CLI | WordPress installs, updates, staging and cloning; also as `wp` |
+| WP-CLI | WordPress installs, updates, staging and copies; also as `wp` |
 | restic | Encrypted, deduplicated backups, checked every 15 minutes by `tela-backup.timer` |
 | Tela panel | Web interface, `tela-panel` service, port 8090 |
 | Tela agent | Privileged helper, `tela-agent` service, Unix socket only |
 
 With `--with-dns-server`: PowerDNS as an authoritative DNS server.
 
-Coming in later milestones: Pure-FTPd, nftables and Fail2ban.
+</details>
 
-## Websites
+<a id="features"></a>
+
+<img src="docs/readme/head_features.svg" width="100%" alt="What you get">
+
+<p align="center">
+  <img src="docs/readme/card_websites.svg" width="32%" alt="Websites. Own Linux user and PHP version (8.1–8.4) per site, extra domains and free Let&#x27;s Encrypt certificates.">
+  <img src="docs/readme/card_databases.svg" width="32%" alt="Databases. MariaDB databases with their own user, and phpMyAdmin that opens without a password.">
+  <img src="docs/readme/card_dns.svg" width="32%" alt="DNS. Records in Cloudflare or on Tela&#x27;s own DNS server; new websites get their records.">
+</p>
+
+<p align="center">
+  <img src="docs/readme/card_email.svg" width="32%" alt="Email. Mailboxes, forwarders and catch-alls, spam filtering, DKIM, SPF, DMARC and webmail.">
+  <img src="docs/readme/card_backups.svg" width="32%" alt="Backups. Encrypted backups to S3, Backblaze B2, SFTP or a disk, on a schedule, with restore.">
+  <img src="docs/readme/card_wordpress.svg" width="32%" alt="WordPress. Install, update, make a staging copy and push it live, or copy a site to a new domain.">
+</p>
+
+<p align="center">
+  <img src="docs/readme/card_users.svg" width="32%" alt="Users and packages. Client and reseller accounts, packages with limits, suspend and sign in as a client.">
+  <img src="docs/readme/card_client.svg" width="32%" alt="For your clients. Clients see only their own things and how much of their package they use.">
+</p>
+
+<details>
+<summary><b>Websites</b></summary>
 
 Add a website under **Websites** in the panel. Each website gets:
 
@@ -85,16 +122,14 @@ Add a website under **Websites** in the panel. Each website gets:
 Tela owns the web server configuration it generates:
 `/usr/local/lsws/conf/tela/` and `/usr/local/lsws/conf/vhosts/<domain>/`.
 These files are rebuilt on every change, so don't edit them by hand; use
-`.htaccess` in `public_html` for per-site rules instead. If the web server
+`.htaccess` in `public_html` for per-site rules instead. Tela notices a changed
+`.htaccess` within 30 seconds and reloads the web server. If the web server
 fails to start after a change, Tela restores the previous configuration.
 
-### Upgrading
+</details>
 
-Run the install command again. It pulls the latest code into `/opt/tela`,
-re-applies each step and restarts the services. Your sites, databases,
-accounts, configuration and credentials are left alone.
-
-## Databases
+<details>
+<summary><b>Databases and phpMyAdmin</b></summary>
 
 Add a database under **Databases** and pick the website it belongs to. Its name
 is prefixed with the website's system user (`shop_wordpress`), and a MariaDB user
@@ -110,7 +145,10 @@ phpMyAdmin can't be signed into any other way. It runs on port 8091 (set
 `TELA_PMA_PORT` when installing to change it), uses the panel's certificate and
 runs PHP as its own `tela-pma` user.
 
-## DNS
+</details>
+
+<details>
+<summary><b>DNS</b></summary>
 
 Tela manages DNS records in one of two places, chosen per domain:
 
@@ -130,13 +168,16 @@ Set the server's public IP under **DNS → Settings**. New zones and new website
 then get `@` and `www` A (and AAAA) records pointing at it, unless the names
 already have records. Behind a router, use the router's public IP.
 
-## Email
+</details>
+
+<details>
+<summary><b>Email</b></summary>
 
 1. **Email → Mail server**: set the mail server's host name, e.g.
    `mail.example.com`, and give it an A record pointing at the server (not
-   proxied, if you use Cloudflare). Then
-   click **Get certificate** for a Let's Encrypt certificate (port 80 must be
-   reachable), so mail apps and webmail don't warn.
+   proxied, if you use Cloudflare). Then click **Get certificate** for a Let's
+   Encrypt certificate (port 80 must be reachable), so mail apps and webmail
+   don't warn.
 2. **Add domain**: Tela creates a DKIM key for it. If the domain has a DNS zone
    in Tela, the MX, SPF, DKIM and DMARC records are added for you; otherwise the
    page lists them to add where your DNS is.
@@ -147,7 +188,7 @@ Mail apps connect to the host name: IMAP on 993 (SSL/TLS), SMTP on 465
 (SSL/TLS) or 587 (STARTTLS), with the full address as user name. Webmail
 (Roundcube) is at `https://<mail host name>/`.
 
-Turning off sign-in for a mailbox keeps it receiving mail. Users can add email
+Turning off sign-in for a mailbox keeps it receiving mail. Clients can add email
 for their own websites' domains and manage their mailboxes; the mail server
 settings are for administrators.
 
@@ -155,12 +196,16 @@ Things to check, especially on a home connection:
 
 - Many internet providers block outgoing port 25. Then receiving works but
   other servers can't be reached when sending. Ask the provider to unblock it.
-- Mail servers distrust home IP addresses. Set a reverse DNS (PTR) record for
-  your IP to the mail host name if your provider allows it.
+- Mail servers distrust home IP addresses: mail from a new server on a home
+  connection can land in spam even when SPF, DKIM and DMARC pass. Set a reverse
+  DNS (PTR) record for your IP to the mail host name if your provider allows it.
 - Forward ports 25, 465, 587 and 993 (and 995, 143, 110 if you use POP3 or plain
   IMAP) to the server.
 
-## Backups
+</details>
+
+<details>
+<summary><b>Backups</b></summary>
 
 Under **Backups → Add destination**, choose where backups go:
 
@@ -200,7 +245,10 @@ restic snapshots --tag server
 restic restore latest --tag server --target /root/restore
 ```
 
-## WordPress
+</details>
+
+<details>
+<summary><b>WordPress</b></summary>
 
 The **WordPress** page lists every website and whether WordPress runs on it.
 
@@ -224,7 +272,14 @@ WP-CLI runs as the website's own user with the website's PHP version. For your
 own use there's the `wp` command, e.g.
 `sudo -u <site user> wp --path=/home/<domain>/public_html plugin list`.
 
-## Users, packages and resellers
+Behind Cloudflare, set the domain's SSL/TLS mode to **Full (strict)** once the
+site has a certificate. With **Off** or **Flexible**, saving in the block
+editor fails with "not a valid JSON response".
+
+</details>
+
+<details>
+<summary><b>Users, packages and resellers</b></summary>
 
 There are three kinds of accounts:
 
@@ -253,25 +308,48 @@ it once), change their package, give them a new password, and:
 
 Everyone can change their own password under **Account** (click your name at
 the bottom of the menu), and clients see their package's use on the
-dashboard. Disk space isn't limited yet.
+dashboard. Disk space isn't limited yet, and only administrators add DNS zones.
 
-## The `tela` command
+</details>
 
-```bash
-sudo tela user list
-sudo tela user add jan --role user --generate     # roles: admin, reseller, user
-sudo tela user passwd admin                       # also signs out existing sessions
-sudo tela status                                  # server status as JSON
-sudo tela version
-```
+<a id="status"></a>
 
-## How it works
+<img src="docs/readme/head_status.svg" width="100%" alt="What works now">
 
-```
- browser ──HTTPS──▶ tela-panel ──Unix socket──▶ tela-agent ──▶ OpenLiteSpeed, MariaDB, ...
-                   (user "tela",               (root, fixed list
-                    sandboxed)                  of actions)
-```
+<details>
+<summary><b>What has been tried where</b></summary>
+
+"Automated tests" means the 191 automated tests in `tests/`, which run on every push. "Real
+server" means a fresh Ubuntu 26.04 server installed with `install.sh`.
+Ubuntu 24.04 is supported by the installer, but most testing was on 26.04.
+
+| Area | Automated tests | Real server |
+| --- | --- | --- |
+| Websites and Let's Encrypt SSL | yes | yes |
+| Databases and phpMyAdmin sign-on | yes | yes |
+| DNS: Cloudflare and Tela DNS | yes | not yet |
+| Email: sending, receiving, webmail | yes | yes |
+| Backups and restore | yes, with real restic | not yet |
+| WordPress install and editor | yes, with real WP-CLI and MariaDB | yes |
+| WordPress staging, push and copy | yes, with real WP-CLI and MariaDB | not yet |
+| Users, packages, resellers | yes | not yet |
+
+Known limits:
+
+- Disk space isn't limited per account yet.
+- Email from a home connection often lands in spam (see Email above).
+- Firewall, Fail2ban and two-factor sign-in come in milestone 9.
+
+</details>
+
+<a id="how"></a>
+
+<img src="docs/readme/head_how.svg" width="100%" alt="How it works">
+
+<img src="docs/readme/diagram.svg" width="100%" alt="Your browser talks HTTPS to tela-panel, which runs as the user tela in a sandbox. The panel asks tela-agent over a Unix socket; the agent runs as root with a fixed list of actions and manages OpenLiteSpeed, MariaDB, Postfix and Dovecot, Certbot, restic and WP-CLI. The panel can&#x27;t change the system itself, so a bug in the web-facing code can&#x27;t hand out root access.">
+
+<details>
+<summary><b>Security in detail</b></summary>
 
 The panel runs as the unprivileged `tela` user inside a systemd sandbox and
 cannot change the system itself. Anything that needs root (a new site, a
@@ -284,7 +362,8 @@ mailbox, a certificate) is requested from the agent over
   each validating its own parameters;
 - never runs shell strings.
 
-A bug in the web-facing code therefore can't hand out root access.
+Long tasks (backups, restores, WordPress copies) run as separate jobs in their
+own systemd unit, so the panel never waits on them.
 
 Other security defaults:
 
@@ -296,20 +375,20 @@ Other security defaults:
   third parties.
 - The OpenLiteSpeed WebAdmin console only listens on 127.0.0.1.
 
-## Repository layout
+</details>
 
-```
-install.sh              entry point; fetches the code and runs install/steps/*
-install/lib.sh          installer helpers
-install/steps/          one file per install step, run in order
-systemd/                service units (installed with @TELA_DIR@ filled in)
-src/tela/               panel: FastAPI app, auth, SQLite, CLI
-src/tela_agent/         agent: socket server and privileged actions
-web/                    frontend: Vue 3 with no build step, self-hosted fonts
-tests/                  pytest suite
-```
+<a id="roadmap"></a>
 
-## Development
+<img src="docs/readme/head_roadmap.svg" width="100%" alt="Roadmap">
+
+<img src="docs/readme/roadmap.svg" width="100%" alt="Roadmap. 1. Installer, login, server dashboard: done. 2. Websites: virtual hosts, PHP versions, Let&#x27;s Encrypt SSL: done. 3. Databases: MariaDB databases and users, phpMyAdmin with single sign-on: done. 4. DNS: Cloudflare and PowerDNS, automatic records for websites: done. 5. Email: Postfix, Dovecot, Rspamd, DKIM/SPF/DMARC, webmail: done. 6. Backups: restic to S3, Backblaze B2 or SFTP, scheduled, with restore: done. 7. WordPress: install, staging, cloning, updates: done. 8. Users: client accounts, hosting packages, resellers: done. 9. Firewall and Fail2ban management, two-factor authentication: planned.">
+
+<a id="development"></a>
+
+<img src="docs/readme/head_dev.svg" width="100%" alt="Development">
+
+<details>
+<summary><b>Run the tests and the panel locally</b></summary>
 
 ```bash
 python3 -m venv .venv && .venv/bin/pip install -r requirements-dev.txt
@@ -318,39 +397,72 @@ python3 -m venv .venv && .venv/bin/pip install -r requirements-dev.txt
 shellcheck -x install.sh install/lib.sh install/steps/*.sh
 ```
 
-To run the panel locally without installing anything system-wide:
+To click around in the panel without installing anything system-wide, start it
+with simulated system services (the fakes from the tests) and a temporary state
+folder:
 
 ```bash
-mkdir -p .dev && cat > .dev/tela.conf <<'EOF'
-[panel]
-host = "127.0.0.1"
-port = 8090
-[paths]
-data_dir = ".dev/data"
-agent_socket = ".dev/agent.sock"
-EOF
-export PYTHONPATH=src TELA_CONFIG=.dev/tela.conf
-.venv/bin/python -m tela user add admin --role admin --generate
-TELA_AGENT_SOCKET=.dev/agent.sock TELA_AGENT_ALLOW_UIDS=$(id -u) .venv/bin/python -m tela_agent &
-.venv/bin/python -m tela    # http://127.0.0.1:8090
+.venv/bin/python tools/devserver.py /tmp/tela-dev    # http://127.0.0.1:8090
 ```
 
-The frontend has no build step: edit `web/app.js` and `web/style.css` and
-reload.
+Sign in as `admin` with the password `dev-admin-password-123`. Nothing on your
+machine changes: no web server, database or mail server is touched.
 
-## Roadmap
+The frontend has no build step: edit `web/app.js`, `web/js/*.js` and
+`web/style.css` and reload.
 
-1. ~~Installer, login, server dashboard~~
-2. ~~Websites: virtual hosts, PHP versions, Let's Encrypt SSL~~
-3. ~~Databases: MariaDB databases and users, phpMyAdmin with single sign-on~~
-4. ~~DNS: Cloudflare and PowerDNS, automatic records for websites~~
-5. ~~Email: Postfix, Dovecot, Rspamd, DKIM/SPF/DMARC, webmail~~
-6. ~~Backups: restic to S3, Backblaze B2 or SFTP, scheduled, with restore~~
-7. ~~WordPress: install, staging, cloning, updates~~
-8. ~~Users: client accounts, hosting packages, resellers~~
-9. Firewall and Fail2ban management, two-factor authentication
+</details>
 
-## License
+<details>
+<summary><b>The <code>tela</code> command</b></summary>
+
+```bash
+sudo tela user list
+sudo tela user add jan --role user --generate     # roles: admin, reseller, user
+sudo tela user passwd admin                       # also signs out existing sessions
+sudo tela status                                  # server status as JSON
+sudo tela version
+```
+
+</details>
+
+<details>
+<summary><b>Repository layout</b></summary>
+
+```
+install.sh              entry point; fetches the code and runs install/steps/*
+install/lib.sh          installer helpers
+install/steps/          one file per install step, run in order
+systemd/                service units (installed with @TELA_DIR@ filled in)
+src/tela/               panel: FastAPI app, accounts, SQLite, CLI
+src/tela_agent/         agent: socket server and privileged actions
+web/                    frontend: Vue 3 with no build step, self-hosted fonts
+tests/                  pytest suite
+tools/                  README generator, screenshots, local dev server
+docs/readme/            pictures for this README (generated)
+```
+
+</details>
+
+<details>
+<summary><b>Change this README</b></summary>
+
+README.md and the pictures in `docs/readme/` are generated. Change the text in
+`tools/make_readme.py`, then:
+
+```bash
+python3 tools/capture_readme.py          # new screenshots (Playwright)
+.venv/bin/python tools/make_readme.py    # README.md and docs/readme/*.svg
+python3 tools/check_readme.py            # links, pictures and alt text
+```
+
+The screenshots come from the panel running with `tools/devserver.py` and
+example data that `tools/capture_readme.py` puts in through the panel's API.
+
+</details>
+
+<details>
+<summary><b>License and credits</b></summary>
 
 Tela is licensed under the [GNU General Public License v3.0](LICENSE).
 Bundled third-party files: Vue (MIT) and Instrument Sans (SIL Open Font
@@ -358,3 +470,7 @@ License, see `web/vendor/fonts/OFL.txt`).
 
 Tela is an independent project inspired by CyberPanel's feature set. It
 shares no code with CyberPanel and is not affiliated with it.
+
+</details>
+
+<img src="docs/readme/footer.svg" width="100%" alt="Tela. Free software under the GPL 3.0. Every feature is free; there is no paid tier.">
